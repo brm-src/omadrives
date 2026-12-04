@@ -9,10 +9,12 @@ already-localized messages via _t().
 import argparse
 import json
 import os
+import selectors
 import shutil
+import signal
 import subprocess
 import sys
-import threading
+import time
 
 LANG = "en"
 
@@ -31,41 +33,46 @@ def _trunc(s, n):
 MAX_CAPTURE_BYTES = 256 * 1024  # per stream; QML only shows short messages
 
 
-def _drain(stream, limit):
-    """Read up to `limit` bytes from a pipe, then keep draining to /dev/null
-    so the child never blocks on a full pipe. Returns decoded text."""
-    chunks = []
-    total = 0
-    while True:
-        chunk = stream.read(65536)
-        if not chunk:
-            break
-        if total < limit:
-            chunks.append(chunk[:limit - total])
-        total += len(chunk)
-    return b"".join(chunks).decode(errors="replace")
-
-
 def run(cmd, timeout=30):
-    """subprocess.run(capture_output=True) with a hard byte cap, a real
-    timeout and guaranteed process cleanup: an unbounded privileged tool
-    output could exhaust memory before reaching QML."""
+    """Capture both streams with byte caps and a deadline for process and pipes."""
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        start_new_session=True,
     )
-    timer = threading.Timer(timeout, proc.kill)
-    timer.daemon = True
-    timer.start()
+    output = {proc.stdout: bytearray(), proc.stderr: bytearray()}
+    deadline = time.monotonic() + timeout
+    timed_out = False
     try:
-        out_text = _drain(proc.stdout, MAX_CAPTURE_BYTES)
-        err_text = _drain(proc.stderr, MAX_CAPTURE_BYTES)
-        proc.wait()
+        with selectors.DefaultSelector() as selector:
+            for stream in output:
+                selector.register(stream, selectors.EVENT_READ)
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                for key, _ in selector.select(remaining):
+                    chunk = os.read(key.fd, 65536)
+                    if chunk:
+                        data = output[key.fileobj]
+                        data.extend(chunk[:max(0, MAX_CAPTURE_BYTES - len(data))])
+                    else:
+                        selector.unregister(key.fileobj)
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
     finally:
-        timer.cancel()
-        for stream in (proc.stdout, proc.stderr):
-            if stream:
-                stream.close()
-    return subprocess.CompletedProcess(cmd, proc.returncode, out_text, err_text)
+        for stream in output:
+            stream.close()
+    out_text, err_text = (data.decode(errors="replace") for data in output.values())
+    return subprocess.CompletedProcess(cmd, -signal.SIGKILL if timed_out else proc.returncode, out_text, err_text)
 
 
 def ok(message="", **extra):

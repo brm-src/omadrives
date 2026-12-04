@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -19,6 +20,24 @@ class OmaDrivesHelperTests(unittest.TestCase):
     def test_run_kills_on_timeout(self):
         result = omadrives.run(["sleep", "5"], timeout=1)
         self.assertNotEqual(result.returncode, 0)
+
+    def test_run_times_out_when_descendant_holds_stdout(self):
+        start = time.monotonic()
+        result = omadrives.run(["sh", "-c", "sleep 2 & echo $!; sleep 2"], timeout=0.2)
+        self.assertLess(time.monotonic() - start, 1.5)
+        self.assertNotEqual(result.returncode, 0)
+        pid = int(result.stdout.strip())
+        stat_path = f"/proc/{pid}/stat"
+        if os.path.exists(stat_path):
+            with open(stat_path) as stat:
+                self.assertEqual(stat.read().split()[2], "Z")
+
+    def test_run_drains_both_streams(self):
+        result = omadrives.run([sys.executable, "-c",
+                               "import os; os.write(2, b'e' * 1000000); os.write(1, b'ok')"], timeout=3)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "ok")
+        self.assertEqual(len(result.stderr), omadrives.MAX_CAPTURE_BYTES)
 
     def test_run_captures_stderr_and_returncode(self):
         result = omadrives.run(["ls", "/definitely/not/here"])

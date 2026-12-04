@@ -31,6 +31,9 @@ Panel {
     if (root.scanning) return
     root.scanning = true
     listProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, "list"]
+    listWatchdog.finished = false
+    listWatchdog.timedOut = false
+    listWatchdog.restart()
     listProc.running = true
   }
 
@@ -43,6 +46,9 @@ Panel {
     root.scanning = true
     root.statusMessage = root.words("Buscando hardware nuevo…", "Looking for new hardware…")
     rescanProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, "rescan"]
+    rescanWatchdog.finished = false
+    rescanWatchdog.timedOut = false
+    rescanWatchdog.restart()
     rescanProc.running = true
   }
 
@@ -56,6 +62,9 @@ Panel {
     root.busyDev = dev
     root.statusMessage = root.words("Trabajando…", "Working…")
     actionProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, action, "--dev", dev]
+    actionWatchdog.finished = false
+    actionWatchdog.timedOut = false
+    actionWatchdog.restart()
     actionProc.running = true
   }
 
@@ -85,6 +94,9 @@ Panel {
     if (!path) return
     root.statusMessage = root.words("Abriendo…", "Opening…")
     openProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, "open", "--path", path]
+    openWatchdog.finished = false
+    openWatchdog.timedOut = false
+    openWatchdog.restart()
     openProc.running = true
   }
 
@@ -155,38 +167,76 @@ Panel {
     onExited: monitorRestart.restart()
   }
 
+  component Watchdog: Timer {
+    property var process
+    property bool timedOut: false
+    property bool finished: false
+    function streamFinished() {
+      finished = true
+      if (!process.running) stop()
+    }
+    onTriggered: {
+      timedOut = true
+      if (process.running) process.signal(9)
+      root.scanning = process === listProc || process === rescanProc ? false : root.scanning
+      if (process === actionProc) root.busyDev = ""
+      root.statusMessage = root.words("La operación tardó demasiado.", "The operation timed out.")
+    }
+  }
+
+  Watchdog { id: listWatchdog; process: listProc; interval: 60000 }
+  Watchdog { id: actionWatchdog; process: actionProc; interval: 180000 }
+  Watchdog { id: rescanWatchdog; process: rescanProc; interval: 45000 }
+  Watchdog { id: openWatchdog; process: openProc; interval: 20000 }
+
   Process {
     id: listProc
+    onExited: if (listWatchdog.finished) listWatchdog.stop()
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyList(text)
+      onStreamFinished: {
+        listWatchdog.streamFinished()
+        if (!listWatchdog.timedOut) root.applyList(text)
+      }
     }
   }
 
   Process {
     id: actionProc
+    onExited: if (actionWatchdog.finished) actionWatchdog.stop()
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyAction(text)
+      onStreamFinished: {
+        actionWatchdog.streamFinished()
+        if (!actionWatchdog.timedOut) root.applyAction(text)
+      }
     }
   }
 
   Process {
     id: rescanProc
+    onExited: if (rescanWatchdog.finished) rescanWatchdog.stop()
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        root.scanning = false
-        root.applyAction(text)
+        rescanWatchdog.streamFinished()
+        if (!rescanWatchdog.timedOut) {
+          root.scanning = false
+          root.applyAction(text)
+        }
       }
     }
   }
 
   Process {
     id: openProc
+    onExited: if (openWatchdog.finished) openWatchdog.stop()
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyAction(text)
+      onStreamFinished: {
+        openWatchdog.streamFinished()
+        if (!openWatchdog.timedOut) root.applyAction(text)
+      }
     }
   }
 
