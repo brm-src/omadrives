@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Panel {
@@ -281,13 +282,13 @@ Panel {
           Column {
             width: parent.width - panelActions.width - Style.spacing.sm
             spacing: 1
-            Text { text: "OMADRIVES"; color: Color.accent; font.family: Style.font.menuFamily; font.pixelSize: Style.font.caption; font.bold: true; font.letterSpacing: 1.5 }
+            Text { text: "OMADRIVES"; color: Commons.Color.accent; font.family: Style.font.menuFamily; font.pixelSize: Style.font.caption; font.bold: true; font.letterSpacing: 1.5 }
             Text {
               width: parent.width
               text: root.drives.length > 0
                 ? root.drives.length + " " + root.words("unidades detectadas", "drives detected")
                 : root.words("GESTIÓN DE UNIDADES", "DRIVE MANAGEMENT")
-              color: Util.alpha(Color.menu.text, 0.45)
+              color: Util.alpha(Commons.Color.menu.text, 0.45)
               font.family: Style.font.menuFamily
               font.pixelSize: Style.font.caption
               elide: Text.ElideRight
@@ -296,20 +297,20 @@ Panel {
           Row {
             id: panelActions
             spacing: Style.spacing.xs
-            Button { iconText: "⌕"; foreground: Color.menu.text; tooltipText: root.words("Detectar hardware nuevo", "Detect new hardware"); enabled: !root.scanning; onClicked: root.rescan() }
-            Button { iconText: "↻"; foreground: Color.menu.text; tooltipText: root.words("Buscar unidades (R)", "Rescan drives (R)"); enabled: !root.scanning; onClicked: root.refresh() }
-            Button { iconText: "×"; foreground: Color.menu.text; tooltipText: root.words("Cerrar", "Close"); onClicked: root.close() }
+            Button { iconText: "⌕"; foreground: Commons.Color.menu.text; tooltipText: root.words("Detectar hardware nuevo", "Detect new hardware"); enabled: !root.scanning; onClicked: root.rescan() }
+            Button { iconText: "↻"; foreground: Commons.Color.menu.text; tooltipText: root.words("Buscar unidades (R)", "Rescan drives (R)"); enabled: !root.scanning; onClicked: root.refresh() }
+            Button { iconText: "×"; foreground: Commons.Color.menu.text; tooltipText: root.words("Cerrar", "Close"); onClicked: root.close() }
           }
         }
 
-        Rectangle { width: parent.width; height: 1; color: Util.alpha(Color.accent, 0.45) }
+        Rectangle { width: parent.width; height: 1; color: Util.alpha(Commons.Color.accent, 0.45) }
 
         Text {
           visible: root.statusMessage !== ""
           width: parent.width
           text: root.statusMessage
           textFormat: Text.PlainText
-          color: Color.accent
+          color: Commons.Color.accent
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.Wrap
@@ -320,7 +321,7 @@ Panel {
           width: parent.width
           text: root.words("No hay particiones montables ahora mismo.\nConecta un disco o pendrive y pulsa ↻.",
                            "No mountable partitions right now.\nPlug a drive in and press ↻.")
-          color: Util.alpha(Color.menu.text, 0.55)
+          color: Util.alpha(Commons.Color.menu.text, 0.55)
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.Wrap
@@ -337,9 +338,9 @@ Panel {
             width: contentColumn.width
             height: cardBody.implicitHeight + Style.space(20)
             radius: Style.cornerRadius
-            color: Util.alpha(Color.menu.text, 0.06)
+            color: Util.alpha(Commons.Color.menu.text, 0.06)
             border.width: 1
-            border.color: modelData.mounted ? Util.alpha(Color.accent, 0.5) : Util.alpha(Color.menu.text, 0.14)
+            border.color: modelData.mounted ? Util.alpha(Commons.Color.accent, 0.5) : Util.alpha(Commons.Color.menu.text, 0.14)
             opacity: busy ? 0.6 : 1
             Behavior on opacity { NumberAnimation { duration: 140 } }
 
@@ -355,7 +356,7 @@ Panel {
                 Text {
                   anchors.verticalCenter: parent.verticalCenter
                   text: root.kindIcon(card.modelData)
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.family: Style.font.menuFamily
                   font.pixelSize: Style.font.subtitle
                 }
@@ -368,7 +369,7 @@ Panel {
                     Text {
                       text: card.modelData.label || card.modelData.name
                       textFormat: Text.PlainText
-                      color: Color.menu.text
+                      color: Commons.Color.menu.text
                       font.family: Style.font.menuFamily
                       font.pixelSize: Style.font.body
                       font.bold: true
@@ -379,7 +380,7 @@ Panel {
                       text: (card.modelData.label ? card.modelData.name + " · " : "") + String(card.modelData.fstype).toUpperCase() + " · " + card.modelData.size +
                         (card.modelData.readonly ? " · " + root.words("solo lectura", "read-only") : "")
                       textFormat: Text.PlainText
-                      color: Util.alpha(Color.menu.text, 0.45)
+                      color: Util.alpha(Commons.Color.menu.text, 0.45)
                       font.family: Style.font.menuFamily
                       font.pixelSize: Style.font.caption
                       elide: Text.ElideRight
@@ -391,7 +392,7 @@ Panel {
                     text: (card.modelData.model ? card.modelData.model + " · " : "") + root.kindLabel(card.modelData) +
                       (card.modelData.mounted && card.modelData.mountpoint ? "  ·  " + card.modelData.mountpoint : "")
                     textFormat: Text.PlainText
-                    color: Util.alpha(Color.menu.text, 0.55)
+                    color: Util.alpha(Commons.Color.menu.text, 0.55)
                     font.family: Style.font.menuFamily
                     font.pixelSize: Style.font.caption
                     elide: Text.ElideRight
@@ -399,7 +400,7 @@ Panel {
                 }
               }
 
-              Rectangle { width: parent.width; height: 1; color: Util.alpha(Color.menu.text, 0.10) }
+              Rectangle { width: parent.width; height: 1; color: Util.alpha(Commons.Color.menu.text, 0.10) }
 
               Row {
                 width: parent.width
@@ -409,8 +410,8 @@ Panel {
                   height: 26
                   fontSize: Style.font.caption
                   fontFamily: Style.font.menuFamily
-                  foreground: Color.menu.text
-                  accent: Color.accent
+                  foreground: Commons.Color.menu.text
+                  accent: Commons.Color.accent
                 }
 
                 DriveButton {
@@ -439,8 +440,8 @@ Panel {
                 DriveButton {
                   visible: card.modelData.removable
                   text: root.words("Extraer", "Eject")
-                  background: Color.accent
-                  foreground: Color.background
+                  background: Commons.Color.accent
+                  foreground: Commons.Color.background
                   enabled: !card.busy
                   tooltipText: root.words("Desmonta y apaga la unidad para desconectarla con seguridad.", "Unmounts and powers off the drive so you can unplug it safely.")
                   onClicked: root.requestAction(card.modelData.dev, "poweroff")
@@ -460,7 +461,7 @@ Panel {
                 width: parent.width
                 text: root.words("Extraer desmonta todo el disco y lo apaga.",
                                  "Eject unmounts the whole disk and powers it off.")
-                color: Util.alpha(Color.menu.text, 0.38)
+                color: Util.alpha(Commons.Color.menu.text, 0.38)
                 font.family: Style.font.menuFamily
                 font.pixelSize: Style.font.caption
                 wrapMode: Text.Wrap
@@ -474,7 +475,7 @@ Panel {
         Text {
           width: parent.width
           text: "OMADRIVES 1.0"
-          color: Util.alpha(Color.menu.text, 0.28)
+          color: Util.alpha(Commons.Color.menu.text, 0.28)
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.caption
           font.letterSpacing: 1.0
@@ -486,9 +487,9 @@ Panel {
       id: confirmDialog
       anchors.fill: parent
       z: 20
-      background: Color.menu.background
-      foreground: Color.menu.text
-      selectedText: Color.accent
+      background: Commons.Color.menu.background
+      foreground: Commons.Color.menu.text
+      selectedText: Commons.Color.accent
       cancelText: root.words("Cancel", "Cancel")
       confirmText: root.words("Continue", "Continue")
       onCanceled: { opened = false; root.pendingDev = ""; root.pendingAction = "" }

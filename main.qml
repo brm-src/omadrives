@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 BarWidget {
@@ -95,7 +96,7 @@ BarWidget {
     tooltipText: root.panelTooltip
     active: root.opened || root.hasMountedRemovable
     useActiveColor: true
-    activeColor: Color.accent
+    activeColor: Commons.Color.accent
 
     onPressed: function(b) {
       if (b === Qt.MiddleButton) root.refresh()
