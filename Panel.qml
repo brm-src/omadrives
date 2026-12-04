@@ -24,6 +24,7 @@ Panel {
   property bool removableAvailable: false
   property string statusMessage: ""
   property string busyDev: ""
+  property bool repairInProgress: false
   property bool scanning: false
   property string pendingDev: ""
   property string pendingAction: ""
@@ -61,6 +62,7 @@ Panel {
   function runAction(dev, action) {
     if (root.busyDev !== "") return
     root.busyDev = dev
+    root.repairInProgress = action === "repair"
     root.statusMessage = root.words("Trabajando…", "Working…")
     actionProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, action, "--dev", dev]
     actionWatchdog.finished = false
@@ -124,8 +126,22 @@ Panel {
     } catch (error) {
       statusMessage = root.words("Respuesta ilegible del sistema.", "Unreadable system response.")
     }
-    busyDev = ""
     Qt.callLater(refresh)
+  }
+
+  function finishAction() {
+    if (actionWatchdog.finished && !actionProc.running && !actionWatchdog.timedOut) {
+      root.busyDev = ""
+      root.repairInProgress = false
+      root.applyAction(actionOutput.text)
+    }
+  }
+
+  function finishRescan() {
+    if (rescanWatchdog.finished && !rescanProc.running && !rescanWatchdog.timedOut) {
+      root.scanning = false
+      root.applyAction(rescanOutput.text)
+    }
   }
 
   function kindIcon(drive) {
@@ -177,6 +193,10 @@ Panel {
       if (!process.running) stop()
     }
     onTriggered: {
+      if (process === rescanProc || (process === actionProc && root.repairInProgress)) {
+        root.statusMessage = root.words("La operación sigue en curso…", "The operation is still running…")
+        return
+      }
       timedOut = true
       if (process.running) process.signal(9)
       root.scanning = process === listProc || process === rescanProc ? false : root.scanning
@@ -204,27 +224,32 @@ Panel {
 
   Process {
     id: actionProc
-    onExited: if (actionWatchdog.finished) actionWatchdog.stop()
+    onExited: {
+      if (actionWatchdog.finished) actionWatchdog.stop()
+      root.finishAction()
+    }
     stdout: StdioCollector {
+      id: actionOutput
       waitForEnd: true
       onStreamFinished: {
         actionWatchdog.streamFinished()
-        if (!actionWatchdog.timedOut) root.applyAction(text)
+        root.finishAction()
       }
     }
   }
 
   Process {
     id: rescanProc
-    onExited: if (rescanWatchdog.finished) rescanWatchdog.stop()
+    onExited: {
+      if (rescanWatchdog.finished) rescanWatchdog.stop()
+      root.finishRescan()
+    }
     stdout: StdioCollector {
+      id: rescanOutput
       waitForEnd: true
       onStreamFinished: {
         rescanWatchdog.streamFinished()
-        if (!rescanWatchdog.timedOut) {
-          root.scanning = false
-          root.applyAction(text)
-        }
+        root.finishRescan()
       }
     }
   }

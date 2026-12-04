@@ -3,12 +3,42 @@ import os
 import sys
 import time
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from types import SimpleNamespace
+from unittest.mock import patch
+import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import omadrives
 
 
 class OmaDrivesHelperTests(unittest.TestCase):
+    def test_eject_refuses_protected_partition_before_unmounting(self):
+        data = {"blockdevices": [{"path": "/dev/test", "children": [
+            {"path": "/dev/test1", "fstype": "ext4", "mountpoints": ["/media/test"]},
+            {"path": "/dev/test2", "fstype": "ext4", "mountpoints": ["/home"]},
+        ]}]}
+        with patch.object(omadrives, "load_lsblk", return_value=data), \
+             patch.object(omadrives, "load_mount_fstypes", return_value={}), \
+             patch.object(omadrives, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as runner, redirect_stdout(StringIO()) as output:
+            with self.assertRaises(SystemExit):
+                omadrives.cmd_poweroff(SimpleNamespace(dev="/dev/test1"))
+        self.assertFalse(json.loads(output.getvalue())["ok"])
+        runner.assert_not_called()
+
+    def test_eject_stops_after_unmount_failure(self):
+        data = {"blockdevices": [{"path": "/dev/test", "children": [
+            {"path": "/dev/test1", "mountpoints": ["/media/test"]},
+        ]}]}
+        failure = subprocess.CompletedProcess([], 1, "", "device busy")
+        with patch.object(omadrives, "load_lsblk", return_value=data), \
+             patch.object(omadrives, "run", return_value=failure) as runner, redirect_stdout(StringIO()) as output:
+            with self.assertRaises(SystemExit):
+                omadrives.cmd_poweroff(SimpleNamespace(dev="/dev/test1"))
+        self.assertEqual(json.loads(output.getvalue())["error"], "device busy")
+        runner.assert_called_once_with(["udisksctl", "unmount", "-b", "/dev/test1"])
+
     def test_human_size_uses_compact_units(self):
         self.assertEqual(omadrives.human_size(1024), "1K")
         self.assertEqual(omadrives.human_size(1024**2), "1M")
@@ -16,6 +46,20 @@ class OmaDrivesHelperTests(unittest.TestCase):
     def test_run_caps_output_bytes(self):
         result = omadrives.run([sys.executable, "-c", "print('x' * 1_000_000)"])
         self.assertLessEqual(len(result.stdout.encode()), omadrives.MAX_CAPTURE_BYTES)
+
+    def test_repair_waits_for_privileged_command(self):
+        drive = {"fstype": "ext4", "mounted": False}
+        result = subprocess.CompletedProcess([], 0, "clean", "")
+        with patch.object(omadrives, "find_drive", return_value=drive), \
+             patch.object(omadrives.shutil, "which", return_value="/usr/bin/pkexec"), \
+             patch.object(omadrives, "run", return_value=result) as runner, redirect_stdout(StringIO()):
+            with self.assertRaises(SystemExit):
+                omadrives.cmd_repair(SimpleNamespace(dev="/dev/test1"))
+        runner.assert_called_once_with(["pkexec", "fsck.ext4", "-y", "/dev/test1"], timeout=None)
+
+    def test_run_without_deadline_waits_for_completion(self):
+        result = omadrives.run([sys.executable, "-c", "print('done')"], timeout=None)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "done"))
 
     def test_run_kills_on_timeout(self):
         result = omadrives.run(["sleep", "5"], timeout=1)

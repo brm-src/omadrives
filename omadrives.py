@@ -40,15 +40,15 @@ def run(cmd, timeout=30):
         start_new_session=True,
     )
     output = {proc.stdout: bytearray(), proc.stderr: bytearray()}
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout if timeout is not None else None
     timed_out = False
     try:
         with selectors.DefaultSelector() as selector:
             for stream in output:
                 selector.register(stream, selectors.EVENT_READ)
             while selector.get_map():
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                remaining = deadline - time.monotonic() if deadline is not None else None
+                if remaining is not None and remaining <= 0:
                     raise subprocess.TimeoutExpired(cmd, timeout)
                 for key, _ in selector.select(remaining):
                     chunk = os.read(key.fd, 65536)
@@ -57,7 +57,7 @@ def run(cmd, timeout=30):
                         data.extend(chunk[:max(0, MAX_CAPTURE_BYTES - len(data))])
                     else:
                         selector.unregister(key.fileobj)
-            proc.wait(timeout=max(0, deadline - time.monotonic()))
+            proc.wait(timeout=max(0, deadline - time.monotonic()) if deadline is not None else None)
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
@@ -251,12 +251,26 @@ def cmd_unmount(args):
 
 
 def cmd_poweroff(args):
-    drive = find_drive(args.dev)
-    target = (drive or {}).get("parent") or args.dev
-    # Unmount every mounted partition of the parent disk first.
-    for candidate in collect_drives():
-        if candidate["parent"] == target and candidate["mounted"]:
-            run(["udisksctl", "unmount", "-b", candidate["dev"]])
+    def descendants(node):
+        yield node
+        for child in node.get("children") or []:
+            yield from descendants(child)
+
+    devices = load_lsblk().get("blockdevices", []) or []
+    device = next((disk for disk in devices
+                   if any(node.get("path") == args.dev for node in descendants(disk))), None)
+    if not device:
+        fail(_t("No encontré esa unidad.", "Could not find that drive."))
+    nodes = list(descendants(device))
+    if any(any(m in SYSTEM_MOUNTS for m in (node.get("mountpoints") or []) + [node.get("mountpoint")]) for node in nodes):
+        fail(_t("Es una partición del sistema; no se desmonta desde aquí.", "This is a system partition; it is not unmounted from here."))
+    target = device["path"]
+    # Unmount children before their parents.
+    for candidate in reversed(nodes):
+        if any(candidate.get("mountpoints") or []) or candidate.get("mountpoint"):
+            result = run(["udisksctl", "unmount", "-b", candidate["path"]])
+            if result.returncode != 0:
+                fail(result.stderr.strip() or _t("No se pudo desmontar.", "Could not unmount."))
     result = run(["udisksctl", "power-off", "-b", target], timeout=45)
     if result.returncode != 0:
         fail(result.stderr.strip() or _t("No se pudo apagar la unidad.", "Could not power off the drive."))
@@ -286,7 +300,7 @@ def cmd_repair(args):
         fail(_t("Desmonta la unidad antes de repararla.", "Unmount the drive before repairing it."))
     if not shutil.which("pkexec"):
         fail(_t("Necesito polkit (pkexec) para reparar.", "polkit (pkexec) is required to repair."))
-    result = run(["pkexec"] + tool + [args.dev], timeout=120)
+    result = run(["pkexec"] + tool + [args.dev], timeout=None)
     output = (result.stdout or "") + (result.stderr or "")
     if result.returncode != 0:
         detail = output.strip().splitlines()
@@ -314,7 +328,7 @@ def cmd_rescan(_args):
             hosts = sorted(os.listdir(base))
     if hosts:
         script = "; ".join("echo '- - -' > /sys/class/scsi_host/%s/scan" % h for h in hosts)
-        result = run(["pkexec", "sh", "-c", script], timeout=30)
+        result = run(["pkexec", "sh", "-c", script], timeout=None)
         if result.returncode != 0:
             fail(result.stderr.strip() or _t("El reescaneo falló.", "Rescan failed."))
     ok(_t("Buscando unidades nuevas…", "Looking for new drives…"))
