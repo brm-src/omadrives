@@ -28,6 +28,7 @@ Panel {
   property bool scanning: false
   property string pendingDev: ""
   property string pendingAction: ""
+  property string pendingUuid: ""
 
   function refresh() {
     if (root.scanning) return
@@ -59,21 +60,22 @@ Panel {
     refresh()
   }
 
-  function runAction(dev, action) {
+  function runAction(dev, action, uuid) {
     if (root.busyDev !== "") return
     root.busyDev = dev
     root.repairInProgress = action === "repair"
     root.statusMessage = root.words("Trabajando…", "Working…")
-    actionProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, action, "--dev", dev]
+    actionProc.command = ["python3", root.helperPath, "--lang", root.uiLanguage, action, "--dev", dev].concat(uuid ? ["--uuid", uuid] : [])
     actionWatchdog.finished = false
     actionWatchdog.timedOut = false
     actionWatchdog.restart()
     actionProc.running = true
   }
 
-  function requestAction(dev, action) {
+  function requestAction(dev, action, uuid) {
     if (action === "poweroff" || action === "repair") {
       pendingDev = dev
+      pendingUuid = uuid || ""
       pendingAction = action
       confirmDialog.message = action === "repair"
         ? root.words("Repair can change filesystem metadata. Continue?", "Repair can change filesystem metadata. Continue?")
@@ -87,10 +89,12 @@ Panel {
   function confirmPending() {
     var dev = pendingDev
     var action = pendingAction
+    var uuid = pendingUuid
     pendingDev = ""
+    pendingUuid = ""
     pendingAction = ""
     confirmDialog.opened = false
-    root.runAction(dev, action)
+    root.runAction(dev, action, uuid)
   }
 
   function openDrive(path) {
@@ -477,7 +481,7 @@ Panel {
                   bordered: true
                   enabled: !card.busy
                   tooltipText: root.words("Corrige errores del sistema de archivos (NTFS, FAT, ext). Puede pedir tu contraseña una vez.", "Fixes filesystem errors (NTFS, FAT, ext). May ask for your password once.")
-                  onClicked: root.requestAction(card.modelData.dev, "repair")
+                  onClicked: root.requestAction(card.modelData.dev, "repair", card.modelData.uuid)
                 }
               }
 

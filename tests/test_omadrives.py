@@ -47,15 +47,33 @@ class OmaDrivesHelperTests(unittest.TestCase):
         result = omadrives.run([sys.executable, "-c", "print('x' * 1_000_000)"])
         self.assertLessEqual(len(result.stdout.encode()), omadrives.MAX_CAPTURE_BYTES)
 
+    def test_rescan_timeout_is_inside_authorization(self):
+        with patch.object(omadrives.os.path, "isdir", return_value=True), \
+             patch.object(omadrives.os, "listdir", return_value=["host0"]), \
+             patch.object(omadrives, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as runner, redirect_stdout(StringIO()):
+            with self.assertRaises(SystemExit):
+                omadrives.cmd_rescan(None)
+        self.assertEqual(runner.call_args.args[0][:4], ["pkexec", "timeout", "--kill-after=5", "30"])
+
     def test_repair_waits_for_privileged_command(self):
-        drive = {"fstype": "ext4", "mounted": False}
+        drive = {"fstype": "ext4", "mounted": False, "uuid": "original"}
         result = subprocess.CompletedProcess([], 0, "clean", "")
         with patch.object(omadrives, "find_drive", return_value=drive), \
              patch.object(omadrives.shutil, "which", return_value="/usr/bin/pkexec"), \
              patch.object(omadrives, "run", return_value=result) as runner, redirect_stdout(StringIO()):
             with self.assertRaises(SystemExit):
-                omadrives.cmd_repair(SimpleNamespace(dev="/dev/test1"))
-        runner.assert_called_once_with(["pkexec", "fsck.ext4", "-y", "/dev/test1"], timeout=None)
+                omadrives.cmd_repair(SimpleNamespace(dev="/dev/test1", uuid="original"))
+        runner.assert_called_once_with(["pkexec", "timeout", "--kill-after=5", "180", "fsck.ext4", "-y", "/dev/disk/by-uuid/original"], timeout=None)
+
+    def test_repair_refuses_when_confirmed_filesystem_changed(self):
+        drive = {"fstype": "ext4", "mounted": False, "uuid": "replacement"}
+        with patch.object(omadrives, "find_drive", return_value=drive), \
+             patch.object(omadrives.shutil, "which", return_value="/usr/bin/pkexec"), \
+             patch.object(omadrives, "run") as runner, redirect_stdout(StringIO()):
+            for uuid in ("original", "", "../sda1"):
+                with self.assertRaises(SystemExit):
+                    omadrives.cmd_repair(SimpleNamespace(dev="/dev/test1", uuid=uuid))
+        runner.assert_not_called()
 
     def test_run_without_deadline_waits_for_completion(self):
         result = omadrives.run([sys.executable, "-c", "print('done')"], timeout=None)

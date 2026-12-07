@@ -8,6 +8,7 @@ already-localized messages via _t().
 
 import argparse
 import json
+import re
 import os
 import selectors
 import shutil
@@ -100,7 +101,7 @@ def human_size(num_bytes):
 
 def load_lsblk():
     result = run(["lsblk", "-J", "-b", "-o",
-                  "NAME,PATH,SIZE,FSTYPE,LABEL,MOUNTPOINTS,MOUNTPOINT,RM,RO,TYPE,MODEL,VENDOR"])
+                  "NAME,PATH,SIZE,FSTYPE,UUID,LABEL,MOUNTPOINTS,MOUNTPOINT,RM,RO,TYPE,MODEL,VENDOR"])
     if result.returncode != 0:
         raise RuntimeError(_trunc(result.stderr.strip() or "lsblk failed", 512))
     # run() already caps to 256 KiB per stream, but guard JSON size anyway
@@ -184,6 +185,7 @@ def collect_drives(data=None):
                 "dev": _trunc(part.get("path") or "", 128),
                 "parent": parent_path,
                 "size": human_size(part.get("size") or 0),
+                "uuid": _trunc(part.get("uuid") or "", 64),
                 "label": _trunc(part.get("label") or "", 64),
                 "partLabel": _trunc(part.get("partlabel") or "", 64),
                 "fstype": fstype or "unknown",
@@ -298,9 +300,17 @@ def cmd_repair(args):
                 "No automatic repair available for %s." % fstype))
     if drive["mounted"] and not fstype.startswith("ntfs"):
         fail(_t("Desmonta la unidad antes de repararla.", "Unmount the drive before repairing it."))
+    # The confirmed filesystem is named by UUID, not by its kernel name: if the
+    # drive is swapped while authorization is pending, the by-uuid path no longer
+    # leads to a filesystem, so the tool fails instead of repairing another drive.
+    uuid = getattr(args, "uuid", "") or ""
+    if not uuid or uuid != drive.get("uuid") or not re.fullmatch(r"[0-9A-Za-z-]{1,64}", uuid):
+        fail(_t("La unidad cambió. Actualiza la lista e inténtalo de nuevo.",
+                "The drive changed. Refresh the list and try again."))
     if not shutil.which("pkexec"):
         fail(_t("Necesito polkit (pkexec) para reparar.", "polkit (pkexec) is required to repair."))
-    result = run(["pkexec"] + tool + [args.dev], timeout=None)
+    target = "/dev/disk/by-uuid/" + uuid
+    result = run(["pkexec", "timeout", "--kill-after=5", "180"] + tool + [target], timeout=None)
     output = (result.stdout or "") + (result.stderr or "")
     if result.returncode != 0:
         detail = output.strip().splitlines()
@@ -328,7 +338,7 @@ def cmd_rescan(_args):
             hosts = sorted(os.listdir(base))
     if hosts:
         script = "; ".join("echo '- - -' > /sys/class/scsi_host/%s/scan" % h for h in hosts)
-        result = run(["pkexec", "sh", "-c", script], timeout=None)
+        result = run(["pkexec", "timeout", "--kill-after=5", "30", "sh", "-c", script], timeout=None)
         if result.returncode != 0:
             fail(result.stderr.strip() or _t("El reescaneo falló.", "Rescan failed."))
     ok(_t("Buscando unidades nuevas…", "Looking for new drives…"))
@@ -347,6 +357,7 @@ def main():
     poweroff.add_argument("--dev", required=True)
     repair = sub.add_parser("repair")
     repair.add_argument("--dev", required=True)
+    repair.add_argument("--uuid", default="")
     opener = sub.add_parser("open")
     opener.add_argument("--path", required=True)
     sub.add_parser("rescan")
